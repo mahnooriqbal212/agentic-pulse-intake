@@ -1,0 +1,86 @@
+"""Tests for loading and checking the app settings."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.config import MIN_JWT_SECRET_LENGTH, PLACEHOLDER, AppEnv, Settings, get_settings
+from tests.conftest import FAKE_ENV
+
+STRONG_JWT_SECRET = "s" * MIN_JWT_SECRET_LENGTH
+
+
+def set_env(monkeypatch: pytest.MonkeyPatch, **values: str) -> None:
+    """Set environment variables for one test only (jwt_secret -> JWT_SECRET)."""
+    for name, value in values.items():
+        monkeypatch.setenv(name.upper(), value)
+
+
+def test_loads_valid_settings():
+    settings = Settings()
+    assert settings.app_env == AppEnv.DEVELOPMENT
+    assert settings.jwt_expire_minutes == 15
+
+
+def test_secrets_are_hidden_when_printed():
+    settings = Settings()
+    assert str(settings.jwt_secret) == "**********"
+    assert FAKE_ENV["JWT_SECRET"] not in repr(settings)
+
+
+def test_missing_required_setting_stops_the_app(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET")
+    with pytest.raises(ValidationError, match="jwt_secret"):
+        Settings()
+
+
+def test_empty_setting_counts_as_missing(monkeypatch):
+    set_env(monkeypatch, jwt_secret="")
+    with pytest.raises(ValidationError, match="jwt_secret"):
+        Settings()
+
+
+def test_invalid_setting_error_never_shows_values(monkeypatch):
+    set_env(monkeypatch, jwt_expire_minutes="not-a-number")
+    with pytest.raises(ValidationError) as error:
+        Settings()
+    assert "not-a-number" not in str(error.value)
+    assert FAKE_ENV["JWT_SECRET"] not in str(error.value)
+
+
+def test_development_allows_placeholder_secrets(monkeypatch):
+    set_env(monkeypatch, jwt_secret=PLACEHOLDER, encryption_key=PLACEHOLDER)
+    assert Settings().app_env == AppEnv.DEVELOPMENT
+
+
+@pytest.mark.parametrize("secret_name", ["encryption_key", "database_url", "redis_url"])
+def test_production_rejects_placeholder_secrets(monkeypatch, secret_name):
+    set_env(monkeypatch, app_env="production", jwt_secret=STRONG_JWT_SECRET)
+    set_env(monkeypatch, **{secret_name: f"something-{PLACEHOLDER}-inside"})
+    with pytest.raises(ValidationError, match=f"{secret_name} still contains"):
+        Settings()
+
+
+def test_production_rejects_short_jwt_secret(monkeypatch):
+    set_env(monkeypatch, app_env="production", jwt_secret="too-short")
+    with pytest.raises(ValidationError, match="jwt_secret must be at least"):
+        Settings()
+
+
+def test_production_accepts_strong_secrets(monkeypatch):
+    set_env(monkeypatch, app_env="production", jwt_secret=STRONG_JWT_SECRET)
+    assert Settings().app_env == AppEnv.PRODUCTION
+
+
+def test_unknown_app_env_is_rejected(monkeypatch):
+    set_env(monkeypatch, app_env="prodction")
+    with pytest.raises(ValidationError, match="app_env"):
+        Settings()
+
+
+def test_trailing_slash_is_removed_from_frontend_origin(monkeypatch):
+    set_env(monkeypatch, frontend_origin="http://frontend.test/")
+    assert Settings().frontend_origin == "http://frontend.test"
+
+
+def test_settings_are_read_once_and_reused():
+    assert get_settings() is get_settings()
