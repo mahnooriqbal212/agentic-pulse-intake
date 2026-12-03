@@ -11,7 +11,7 @@ It **never diagnoses or prescribes**. It only gathers information.
 ## Features
 - Consent screen, then voice conversation with live transcript (Urdu or English)
 - Agentic RAG: the agent decides when to search clinic guidelines and what to ask next
-- Emergency-word detection with a "call emergency services" message
+- AI emergency detection with a "call emergency services" message
 - Structured summary: complaint, duration, history, medicines, allergies, red flags
 - Doctor review, edit, and approval (human-in-the-loop)
 - Four roles: patient, doctor, receptionist, admin, with strict access rules
@@ -29,12 +29,12 @@ flowchart LR
   API --> RD[(Redis)]
   API --> AG[LangGraph agent]
   AG --> PC[(Pinecone guidelines)]
-  AG --> LLM[Groq LLM + Whisper]
+  AG --> LLM[Groq + OpenAI LLMs, Whisper]
   AG -.traces.-> LS[LangSmith]
 ```
 
 ## Tech stack
-FastAPI · Streamlit · LangGraph · Groq (LLM + Whisper) · Pinecone · PostgreSQL · Redis · LangSmith · Docker · GitHub Actions · Render
+FastAPI · Streamlit · LangGraph · Groq + OpenAI (LLMs) · Whisper · Pinecone · PostgreSQL · Redis · LangSmith · Docker · GitHub Actions · Render
 
 ## Roles
 | Role | Can see | Can do |
