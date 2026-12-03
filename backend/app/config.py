@@ -43,13 +43,13 @@ class Settings(BaseSettings):
     admin_email: str | None = None
     admin_password: SecretStr | None = None
 
-    # AI services (optional until the phases that use them)
+    # AI services (optional, so the API can run without them)
     openai_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     pinecone_api_key: SecretStr | None = None
     pinecone_index: str = "clinic-guidelines"
 
-    # LangSmith (off until personal details are removed from traces)
+    # LangSmith tracing (off by default; traces must never contain personal details)
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "clinic-voice-intake"

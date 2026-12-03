@@ -1,10 +1,21 @@
-"""Our own error types. Raise one anywhere, and step 1.4's handler turns it into a safe JSON reply.
+"""Application error types and the handlers that turn every error into a safe JSON reply.
 
 Every error reply has the same shape:
     {"error": {"code": "not_found", "message": "Patient not found."}}
+Users never see stack traces, secrets or the values they sent.
 """
 
+import logging
+import uuid
 from http import HTTPStatus
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
@@ -78,3 +89,69 @@ class ServiceUnavailableError(AppError):
     status_code = HTTPStatus.SERVICE_UNAVAILABLE
     code = "service_unavailable"
     message = "This service is busy right now. Please try again in a moment."
+
+
+def build_error_body(code: str, message: str, **extra: Any) -> dict[str, dict[str, Any]]:
+    """Build the standard error JSON body."""
+    return {"error": {"code": code, "message": message, **extra}}
+
+
+def error_response(
+    status_code: int, code: str, message: str, headers: dict[str, str] | None = None, **extra: Any
+) -> JSONResponse:
+    """Build a JSON response in the standard error shape."""
+    return JSONResponse(status_code=status_code, content=build_error_body(code, message, **extra), headers=headers)
+
+
+def describe_route(request: Request) -> str:
+    """Name the endpoint as its route pattern (/patients/{id}), so real ids and tokens never reach the logs."""
+    route = request.scope.get("route")
+    return f"{request.method} {getattr(route, 'path', 'unknown route')}"
+
+
+def to_field_problem(error: dict[str, Any]) -> dict[str, str]:
+    """Turn one validation error into a field name and a problem, leaving out the value that was sent."""
+    return {"field": ".".join(str(part) for part in error["loc"]), "problem": error["msg"]}
+
+
+async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+    """Reply to an expected application error."""
+    return error_response(exc.status_code, exc.code, exc.message)
+
+
+async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Reply to invalid input with the field names and problems only, never the values (they may be passwords or symptoms)."""
+    fields = [to_field_problem(error) for error in exc.errors()]
+    return error_response(
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        "validation_error",
+        "Some fields are missing or invalid.",
+        fields=fields,
+    )
+
+
+async def handle_http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Reply to framework errors (unknown address, wrong method) in the standard shape."""
+    status = HTTPStatus(exc.status_code)
+    code = status.phrase.lower().replace(" ", "_")
+    return error_response(status, code, f"{status.phrase}.", headers=exc.headers)
+
+
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """Log the full error privately and give the user only a short reference number."""
+    reference = uuid.uuid4().hex[:8]
+    logger.exception("Unexpected error %s on %s", reference, describe_route(request))
+    return error_response(
+        HTTPStatus.INTERNAL_SERVER_ERROR,
+        "internal_error",
+        f"Something went wrong. Please try again. Reference: {reference}",
+        reference=reference,
+    )
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    """Connect every error handler to the app."""
+    app.add_exception_handler(AppError, handle_app_error)
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
+    app.add_exception_handler(StarletteHTTPException, handle_http_error)
+    app.add_exception_handler(Exception, handle_unexpected_error)

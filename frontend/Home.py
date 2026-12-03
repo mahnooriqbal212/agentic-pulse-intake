@@ -1,4 +1,4 @@
-"""Main clinic page (placeholder until Phase 11)."""
+"""Main clinic page."""
 
 import streamlit as st
 
