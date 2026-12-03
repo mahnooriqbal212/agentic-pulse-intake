@@ -4,7 +4,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Self
 
-from pydantic import PositiveInt, SecretStr, model_validator
+from pydantic import PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER = "change-me"  # the dummy value used in .env.example
@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "clinic-voice-intake"
+
+    @field_validator("frontend_origin")
+    @classmethod
+    def remove_trailing_slash(cls, origin: str) -> str:
+        """Browsers send the origin without a trailing slash, so store it the same way."""
+        return origin.rstrip("/")
 
     def find_placeholder_secrets(self) -> list[str]:
         """Return the names of secrets that still contain the placeholder text."""

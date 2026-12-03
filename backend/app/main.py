@@ -1,18 +1,30 @@
 """Entry point of the backend API."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from app.config import get_settings
 from app.errors import register_error_handlers
+from app.routers import health
 
 # Load settings now, so a missing one stops the app at startup and not in the middle of a request
-get_settings()
+settings = get_settings()
 
 # docs_url=None turns off the default light docs page, so we can serve a dark one below
 app = FastAPI(title="Clinic Voice Intake API", docs_url=None)
 register_error_handlers(app)
+
+# Only the clinic frontend may call this API from a browser
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_origin],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+app.include_router(health.router)
 
 
 @app.get("/docs", include_in_schema=False)
@@ -21,9 +33,3 @@ def show_dark_docs() -> HTMLResponse:
     page = get_swagger_ui_html(openapi_url=app.openapi_url, title=app.title)
     dark_html = page.body.decode().replace("<html>", '<html class="dark-mode">', 1)
     return HTMLResponse(dark_html)
-
-
-@app.get("/health")
-def read_health() -> dict[str, str]:
-    """Report that the API is running, for health checks."""
-    return {"status": "ok"}
