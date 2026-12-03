@@ -2,9 +2,13 @@
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Self
 
-from pydantic import PositiveInt, SecretStr
+from pydantic import PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PLACEHOLDER = "change-me"  # the dummy value used in .env.example
+MIN_JWT_SECRET_LENGTH = 32  # shorter secrets are easier to guess
 
 
 class AppEnv(StrEnum):
@@ -49,6 +53,30 @@ class Settings(BaseSettings):
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "clinic-voice-intake"
+
+    def find_placeholder_secrets(self) -> list[str]:
+        """Return the names of secrets that still contain the placeholder text."""
+        return [
+            name
+            for name, value in self
+            if isinstance(value, SecretStr) and PLACEHOLDER in value.get_secret_value()
+        ]
+
+    def is_jwt_secret_too_short(self) -> bool:
+        """Check if the JWT secret is shorter than the safe minimum."""
+        return len(self.jwt_secret.get_secret_value()) < MIN_JWT_SECRET_LENGTH
+
+    @model_validator(mode="after")
+    def check_production_secrets(self) -> Self:
+        """In production, refuse to start with placeholder or weak secrets. Error messages show names, never values."""
+        if self.app_env != AppEnv.PRODUCTION:
+            return self
+        problems = [f"{name} still contains '{PLACEHOLDER}'" for name in self.find_placeholder_secrets()]
+        if self.is_jwt_secret_too_short():
+            problems.append(f"jwt_secret must be at least {MIN_JWT_SECRET_LENGTH} characters")
+        if problems:
+            raise ValueError("Unsafe settings for production: " + "; ".join(problems))
+        return self
 
 
 @lru_cache
