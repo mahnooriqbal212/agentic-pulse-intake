@@ -36,7 +36,7 @@ services:
     volumes:
       - ./backend:/app          # live code reload while developing
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +50,7 @@ services:
     volumes:
       - ./frontend:/app
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     depends_on:
       - backend
 
