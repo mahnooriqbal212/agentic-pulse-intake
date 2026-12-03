@@ -51,8 +51,8 @@ HTTPS and strict CORS · role-based security tests with pytest.
 
 ## Run locally
 ```bash
-git clone https://github.com/mahnooriqbal212/agentic-pulse-intake
-cd agentic-pulse-intake
+git clone https://github.com/mahnooriqbal212/clinic-voice-intake
+cd clinic-voice-intake
 cp .env.example .env        # then fill in your own keys
 docker compose up --build
 ```
