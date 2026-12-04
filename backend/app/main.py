@@ -1,19 +1,31 @@
 """Entry point of the backend API."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from app.config import get_settings
+from app.db.session import close_engine
 from app.errors import register_error_handlers
 from app.routers import health
 
 # Load settings now, so a missing one stops the app at startup and not in the middle of a request
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    """Run code at startup (before yield) and at shutdown (after yield)."""
+    yield
+    await close_engine()
+
+
 # docs_url=None turns off the default light docs page, so we can serve a dark one below
-app = FastAPI(title="Clinic Voice Intake API", docs_url=None)
+app = FastAPI(title="Clinic Voice Intake API", docs_url=None, lifespan=lifespan)
 register_error_handlers(app)
 
 # Only the clinic frontend may call this API from a browser

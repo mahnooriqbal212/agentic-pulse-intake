@@ -49,6 +49,43 @@ Password hashing · short-lived JWT · Redis blocklist for logout/disabled users
 login rate limiting and lockout · encrypted sensitive fields · append-only audit log · secrets in env variables ·
 HTTPS and strict CORS · role-based security tests with pytest.
 
+## Design decisions
+Key choices and why they were made.
+
+### Database
+- **PostgreSQL** for clinic data: strong rules (foreign keys, unique values, enums, triggers) protect the data
+  itself, not just the code.
+- **SQLAlchemy 2.0 (async) + Alembic** instead of hand-written SQL only:
+  - encryption runs automatically on save and load, so no query can forget it
+  - Alembic applies the same versioned table changes to the local, test and production databases
+  - access rules are written once and reused
+  - values are always sent as parameters, which blocks SQL injection
+
+  Raw SQL is still used where it is the right tool (the audit-log trigger). SQL logging in development shows
+  every real query.
+- **Async database access** (`async def` + `await`), so many requests can wait on the database at the same time.
+- **UUID ids** in every table that appears in URLs. They can't be guessed and don't reveal how many patients
+  exist. The audit log uses a simple counting id.
+- **Field-level encryption (Fernet)** on the most sensitive columns: patient phone, date of birth, intake
+  transcript and medical summary. A leaked backup or database dump shows only scrambled text. Patient names
+  stay readable so reception can search by name. Passwords are hashed (one-way), never encrypted.
+- **The doctor link lives on each appointment**, not on the patient. A patient can see different doctors over
+  time, and each doctor sees only the visits that were theirs (least privilege).
+- **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion
+  of an audit entry, even from a bug or a manual query.
+- **A separate test database** in the same Postgres server. Tests run against real Postgres rules, and each
+  test's changes are undone afterwards.
+- **Connection pool with timeouts.** A slow or sleeping database gives a quick, clean error instead of a hung
+  request. Query values are never written to logs.
+
+### Configuration and errors
+- One settings module. Secrets come only from environment variables and are hidden when printed.
+- In production the app refuses to start with placeholder secrets or a short JWT secret.
+- One JSON error format, clear messages, no stack traces or secrets in replies. Server errors carry a short
+  reference id that matches the private log.
+- Asking for another doctor's patient returns "not found", so the API never confirms the patient exists.
+- Docker for everything. Ports open only to the local machine, and production images contain no test tools.
+
 ## Run locally
 ```bash
 git clone https://github.com/mahnooriqbal212/clinic-voice-intake
